@@ -1,0 +1,54 @@
+name: KASANE Windows x64 VST3
+on:
+  push:
+    branches: [main]
+    paths: [ci/windows-request.json]
+  workflow_dispatch:
+    inputs:
+      capacity_confirmed:
+        description: "One slot reserved in the shared two-job build queue"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+concurrency:
+  group: kasane-windows
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    if: >-
+      github.repository == 'anonymass2525/KASANE' &&
+      github.ref == 'refs/heads/main' &&
+      github.run_attempt == 1 &&
+      (github.event_name == 'push' || inputs.capacity_confirmed)
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - name: Check out source and test fixtures
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Build with MSVC, test the loaded DLL and run Steinberg validator
+        id: verify
+        shell: cmd
+        run: python -B ci/windows.py
+      - name: Upload validated bundle and logs
+        if: success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: KASANE-v${{ steps.verify.outputs.version }}-Windows-x64
+          path: build/delivery/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Retain diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: KASANE-diagnostics-${{ github.run_id }}
+          path: build/evidence/
+          if-no-files-found: warn
+          retention-days: 3
