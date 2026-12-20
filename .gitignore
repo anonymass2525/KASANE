@@ -1,0 +1,5 @@
+/build/
+/KASANE.vst3/
+__pycache__/
+*.pyc
+.vs/
