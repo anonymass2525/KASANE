@@ -20,7 +20,7 @@ set "FLAGS=/nologo /std:c++17 /Zc:__cplusplus /utf-8 /EHsc /O2 /fp:precise /MT /
 cl.exe %FLAGS% /LD /Fo"%B%\Plugin.obj" src\Plugin.cpp /link /MACHINE:X64 /OUT:"%BIN%\KASANE.vst3" /IMPLIB:"%B%\KASANE.lib" /DYNAMICBASE /NXCOMPAT
 if errorlevel 1 goto failed
 copy /y third_party\pluginterfaces\LICENSE.txt "%PKG%\Contents\Steinberg-MIT.txt" >nul || goto failed
-cl.exe %FLAGS% /Fo"%B%\Host.obj" /Fe"%B%\KasaneHost.exe" tests\host.cpp /link /MACHINE:X64
+cl.exe %FLAGS% /Fo"%B%\Host.obj" /Fe"%B%\KasaneHost.exe" tests\host.cpp /link /MACHINE:X64 user32.lib gdi32.lib
 if errorlevel 1 goto failed
 "%B%\KasaneHost.exe" ".\%BIN%\KASANE.vst3" >"%B%\msvc-test.txt" 2>&1
 if errorlevel 1 goto msvcfail

@@ -9,7 +9,8 @@
 // All storage is part of the instance. The render path has no allocation, I/O or locks.
 namespace kasane {
 enum Param : int { Memory, LiveFrom, Hold, Body, Breath, Life, Release, Level, Mix,
-                   Low, Mid, High, Lead, Bypass, Silk, Ensemble, Focus, Human, Count };
+                   Low, Mid, High, Lead, Bypass, Silk, Ensemble, Focus, Human,
+                   Revoice, Morph, Span, Write, Status, Count };
 struct Spec { uint32_t id; const char* title; const char* unit; double initial, lo, hi; int steps; };
 inline constexpr Spec spec[Count] = {
     {100,"Memory","%",1,0,100,0}, {101,"Live From","MIDI",0.5,0,128,128},
@@ -20,7 +21,10 @@ inline constexpr Spec spec[Count] = {
     {121,"Key 55 G3","",0,0,1,1}, {122,"Key 62 D4","",0,0,1,1},
     {123,"Live 64 E4","",0,0,1,1}, {199,"Bypass","",0,0,1,1},
     {130,"Silk","",1,0,1,1}, {131,"Ensemble","%",.78,0,100,0},
-    {132,"Focus","%",.78,0,100,0}, {133,"Human","%",.62,0,100,0}
+    {132,"Focus","%",.78,0,100,0}, {133,"Human","%",.62,0,100,0},
+    {140,"Revoice","",0,0,1,1}, {141,"Morph","%",.5,0,100,0},
+    {142,"Vowel Span","%",1,0,100,0}, {143,"Write Slot","",0,0,6,6},
+    {144,"Slot Status","",0,0,15,15}
 };
 inline int indexOf(uint32_t id) {
     for(int i=0;i<Count;++i) if(spec[i].id==id) return i;
@@ -58,11 +62,13 @@ inline float sine(double phase){
 struct Frame { float l,r; };
 #include "Silk.h"
 #include "Inflection.h"
+#include "Revoice.h"
 class Engine {
 public:
     static constexpr int bands=40, partials=64, poly=8, total=poly+4;
     double p[Count]{};
-    Engine(){ for(int k=0;k<Count;++k) p[k]=spec[k].initial; }
+    RevoiceEngine recall;
+    Engine(){ recall.bank.defaults(); for(int k=0;k<Count;++k) p[k]=spec[k].initial; }
     void prepare(double sr){
         rate=sr; hop=int(sr*.001+.5);
         const double r=1.065;
@@ -103,6 +109,7 @@ public:
         for(float& x:live) x=0;
         for(auto& j:airBands)j.clear();
         pitchFollow.reset();
+        recall.reset(rate,hop,p[Morph],p[Span],p[Revoice],int(6*p[Write]+.5));
         silk=float(p[Silk]);speaking=silkL=silkR=0;whistle=.5f;
         for(auto& v:voice) v.active=false;
         counter=0; until=0; seed=0x4b615361u;
@@ -114,6 +121,7 @@ public:
         if(i<0 || i>=Count) return;
         double old=p[i]; p[i]=canonical(i,val);
         if(old==p[i]) return;
+        if(i==Write) recall.arm(int(6*p[Write]+.5));
         if(i==Hold && p[i]<.5) for(int n=0;n<poly;++n){
             Voice& v=voice[n]; if(v.active && !v.down && !v.dying) startRelease(v);
         }
@@ -170,7 +178,8 @@ public:
                 if(v.amp<=0){ v.active=false; continue; }
             } else v.amp=clip(v.amp+attackK);
             float strength=v.amp*v.velocity;
-            if(strength>open) open=strength;
+            float breath=strength*v.airGain;
+            if(breath>open) open=breath;
             v.phase=wrap(v.phase+v.delta);
             if(silk<1) {
                 float sn=sine(v.phase), cs=2*sine(wrap(v.phase+.25)),prev=0,signal=0;
@@ -227,7 +236,7 @@ private:
         bool active=false,down=false,dying=false,captured=false;
         int key=0,id=0,ch=0,count=0,stable=0;
         uint64_t order=0;
-        float amp=0,offStep=0,velocity=0,touch=0,last=0,panL=0,panR=0;
+        float airGain=1,amp=0,offStep=0,velocity=0,touch=0,last=0,panL=0,panR=0;
         float mag[partials]{},slope[partials]{},frozen[bands]{},frozenLevel=0;
         double phase=0,delta=0,lfo=0;
     }voice[total];
@@ -257,7 +266,7 @@ private:
             silkL+=v.tone.lastL;silkR+=v.tone.lastR;
         }
         v.active=v.down=true; v.dying=v.captured=false;
-        v.amp=v.touch=v.last=v.frozenLevel=0;v.stable=0;
+        v.amp=v.touch=v.last=v.frozenLevel=0;v.stable=0;v.airGain=1;
         v.key=key;v.ch=ch;v.id=id;v.velocity=vel;v.order=++counter;
         v.phase=0; v.delta=hz[key]/rate; v.lfo=(key%11)/11.;
         float pan=.38f*(float((key*13+3)%17)/8-1);
@@ -294,6 +303,8 @@ private:
         if(silkR>-1.e-10f&&silkR<1.e-10f)silkR=0;
         whistle+=.18f*(clip(1.26f*hiss/(hi+1.e-15f),.12f,.91f)-whistle);
         bool clean=signalInHop && loud>.00085f && unvoiced<.38f && peak>.00025f;
+        recall.advance(p[Morph],p[Span],p[Revoice]);
+        recall.learn(clean,peak,live,pitchFollow);
         bool hasLead=false;
         for(auto& v:voice) if(v.active && !v.dying &&
            (v.key>=int(p[LiveFrom]*128+.5) || &v==&voice[poly+3] || v.touch>.65f))hasLead=true;
@@ -312,6 +323,15 @@ private:
             bool follows=v.key>=int(p[LiveFrom]*128+.5) || &v==&voice[poly+3];
             float mem=(v.captured&&!follows)?float(p[Memory])*(1-v.touch):0;
             float energy=blend(loud,v.frozenLevel,mem);
+            float recallMix=follows?0.f:recall.amount;
+            float scale=float(p[Memory])*(1.f-v.touch);
+            float selected[bands];
+            if(scale<=0)recallMix=0;
+            v.airGain=1.f-recallMix*scale;
+            if(recallMix>0){
+                recall.spectrum(v.key,selected);
+                energy=blend(energy,blend(loud,RevoiceEngine::level,scale),recallMix);
+            }
             float body=float(p[Body]),life=float(p[Life]);
             v.lfo=wrap(v.lfo+(.64+.061*(v.key%7))*hop/rate);
             float motion=sine(v.lfo)*life;
@@ -320,7 +340,7 @@ private:
             if(silk>0){
                 v.tone.update(v.key,hz[v.key],hop,rate,mem,loud,live,body,life,
                     float(p[Ensemble]),float(p[Focus]),speaking,
-                    float(p[Human])*pitchFollow.offset);
+                    float(p[Human])*pitchFollow.offset,recallMix,scale,selected);
             }
             if(silk>=1)continue;
             float target[partials],powerSum=0; target[0]=0; int idx=0;
@@ -330,6 +350,10 @@ private:
                 float z=clip((f-freq[idx])/(freq[idx+1]-freq[idx]));
                 float a=blend(live[idx],v.frozen[idx],mem);
                 float b=blend(live[idx+1],v.frozen[idx+1],mem);
+                if(recallMix>0){
+                    a=blend(a,blend(live[idx],selected[idx],scale),recallMix);
+                    b=blend(b,blend(live[idx+1],selected[idx+1],scale),recallMix);
+                }
                 float color=blend(a,b,z);
                 float tilt=1+(body-.5f)*1.40f*(1-clip(f/1650));
                 float mag=color*tilt*clip((10200-f)/1600)*(1.f+motion*.048f*(h%3-1));

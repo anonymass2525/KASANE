@@ -147,14 +147,14 @@ void inspect(){
     GOOD(factory->queryInterface(IPluginFactory2_iid,&p));auto* f=static_cast<IPluginFactory2*>(p);
     for(int i=0;i<2;++i){
         GOOD(f->getClassInfo(i,&cls[i]));PClassInfo2 more;GOOD(f->getClassInfo2(i,&more));
-        REQUIRE(!memcmp(cls[i].cid,more.cid,16)&&!strcmp(more.version,"1.0.0"));
+        REQUIRE(!memcmp(cls[i].cid,more.cid,16)&&!strcmp(more.version,"1.5.0"));
         printf("factory %s / %s / %s\n",more.name,more.version,more.sdkVersion);
     }
     REQUIRE(!strcmp(cls[0].category,kVstAudioEffectClass)&&!strcmp(cls[1].category,kVstComponentControllerClass));
     REQUIRE(f->getClassInfo(2,&cls[1])!=kResultOk);f->release();
     auto* ctrl=make<IEditController>(1,IEditController_iid);GOOD(ctrl->initialize(nullptr));
-    REQUIRE(ctrl->getParameterCount()==18);
-    for(int i=0;i<18;++i){
+    REQUIRE(ctrl->getParameterCount()==23);
+    for(int i=0;i<23;++i){
         ParameterInfo q;GOOD(ctrl->getParameterInfo(i,q));
         for(double x:{0.,.42,1.}) {
             String128 text{};GOOD(ctrl->getParamStringByValue(q.id,x,text));double r=-1;
@@ -165,7 +165,10 @@ void inspect(){
         REQUIRE(ctrl->getParamNormalized(q.id)==q.defaultNormalizedValue);
     }
     GOOD(ctrl->queryInterface(IMidiMapping_iid,&p));auto* mapping=static_cast<IMidiMapping*>(p);
-    ParamID id=0;GOOD(mapping->getMidiControllerAssignment(0,15,64,id));REQUIRE(id==102);mapping->release();
+    ParamID id=0;GOOD(mapping->getMidiControllerAssignment(0,15,64,id));REQUIRE(id==102);
+    GOOD(mapping->getMidiControllerAssignment(0,0,1,id));REQUIRE(id==141);
+    REQUIRE(mapping->getMidiControllerAssignment(0,0,2,id)!=kResultOk);
+    mapping->release();
     Device v;
     GOOD(v.a->queryInterface(IProcessContextRequirements_iid,&p));
     auto* requirements=static_cast<IProcessContextRequirements*>(p);
@@ -177,7 +180,7 @@ void inspect(){
     REQUIRE(v.a->getLatencySamples()==0&&v.a->getTailSamples()==kInfiniteTail);
     REQUIRE(v.c->getBusCount(kEvent,kInput)==1 && v.c->getBusCount(kEvent,kOutput)==0);
     BusInfo b{};GOOD(v.c->getBusInfo(kEvent,kInput,0,b));REQUIRE(b.channelCount==16);
-    v.set(100,.25);Stream state;GOOD(v.c->getState(&state));REQUIRE(state.data.size()==88);
+    v.set(100,.25);Stream state;GOOD(v.c->getState(&state));REQUIRE(state.data.size()==344);
     GOOD(ctrl->setComponentState(&state)); REQUIRE(ctrl->getParamNormalized(100)==.25);
     v.start();v.set(100,.75);state.pos=0;GOOD(v.c->setState(&state));
     Stream fresh;GOOD(v.c->getState(&fresh));REQUIRE(fresh.data==state.data);
@@ -337,9 +340,10 @@ void motion(){
     REQUIRE(b.rms()==0);
     puts("PASS live Classic / Silk changes and release");
 }
-void timing(){
+void timing(bool bank=false){
+    puts(bank?"REVOICE 8-note performance":"SILK 8-note performance");
     for(double rate:{48000.,96000.})for(int frames:{32,128,512}){
-        Device v; v.start(rate,frames);Block<float> b(frames);
+        Device v;if(bank)v.set(140,1); v.start(rate,frames);Block<float> b(frames);
         for(int i=0;i<8;++i)b.events.note(i,36+i*3,85);
         double us[1000];int over=0;
         for(int j=-128;j<1000;++j){
@@ -433,6 +437,8 @@ void music(){
 extern "C" bool PLUGIN_API InitDll();
 extern "C" bool PLUGIN_API ExitDll();
 #endif
+#include "RevoiceTests.h"
+#include "WindowsViewTests.h"
 int main(int argc,char** argv){
 #if defined(_WIN32) && !defined(KASANE_MSABI_TEST)
     if(argc!=2){puts("Pass the inner KASANE.vst3 file path");return 2;}
@@ -460,9 +466,12 @@ int main(int argc,char** argv){
                 sweep<float>(r,frames,channels/10,channels%10);sweep<double>(r,frames,channels/10,channels%10);cases+=2;
             }
     printf("PASS %d rate / block / audio layout / precision combinations\n",cases);
-    captureTests();music();motion();
+    captureTests();music();motion();revoiceTests();demoTests();
 #if !defined(KASANE_SANITIZE)
-    timing();
+    timing();timing(true);
+#endif
+#if defined(_WIN32) && !defined(KASANE_MSABI_TEST)
+    editorTests();
 #endif
     factory->release();
 #if defined(KASANE_MSABI_TEST)

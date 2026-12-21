@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import preview
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "build"
@@ -111,7 +112,8 @@ def main():
     need(not bundle.exists(), "Expected clean output")
     run("msvc", "cmd.exe", "/d", "/c", "Build-MSVC.cmd")
     host = (BUILD / "msvc/msvc-test.txt").read_text(encoding="utf-8")
-    for marker in ("Windows native LoadLibrary host", "PASS 120 rate", "ALL PASS ("):
+    for marker in ("Windows native LoadLibrary host", "PASS 120 rate", "PASS REVOICE capture",
+                   "PASS REVOICE song", "PASS Win32 editor pixels", "ALL PASS ("):
         need(marker in host, "Missing host test result: " + marker)
     plugin_hash = digest(inner)
     with tempfile.TemporaryDirectory(dir=os.environ["RUNNER_TEMP"]) as d:
@@ -129,6 +131,8 @@ def main():
     shutil.copytree(LOG, deliver / "evidence")
     shutil.copytree(ROOT / "examples", deliver / "examples")
     shutil.copy2(ROOT / "START-HERE.txt", deliver)
+    preview.generate(BUILD, deliver, version)
+    shutil.copy2(ROOT / "README.md", deliver)
     need(digest(deliver / inner.relative_to(bundle.parent)) == plugin_hash, "Packaging mismatch")
     with (deliver / "SHA256SUMS.txt").open("w", encoding="utf-8", newline="\n") as f:
         for item in sorted(deliver.rglob("*")):

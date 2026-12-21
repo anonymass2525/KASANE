@@ -60,7 +60,8 @@ struct SilkVoice {
         if(points==frames)sealed=true;
     }
     void update(int key,float pitch,int hop,double rate,float mem,float level,const float* live,
-                float body,float life,float colour,float focus,float speaking,float keyMotion) {
+                float body,float life,float colour,float focus,float speaking,float keyMotion,
+                float recallMix,float depth,const float* selected) {
         double dt=hop/rate;
         sideK=float(1780./(1780.+rate));
         totalAge+=float(dt);
@@ -86,6 +87,12 @@ struct SilkVoice {
                 timbre[k]=blend(live[k],shape,memory);
             }
         } else for(int k=0;k<B;++k)timbre[k]=live[k];
+        if(recallMix>0){
+            memory=blend(memory,depth,recallMix);
+            envelope=blend(envelope,blend(level,.118f,depth),recallMix);
+            for(int k=0;k<B;++k)
+                timbre[k]=blend(timbre[k],blend(live[k],selected[k],depth),recallMix);
+        }
         float bloom=clip((totalAge-.025f)*3.7f);
         bloom=bloom*bloom*(3-2*bloom);
         float choir=colour*(.23f+.77f*memory)*(.38f+.62f*bloom);

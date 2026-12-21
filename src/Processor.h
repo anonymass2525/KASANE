@@ -16,7 +16,7 @@ struct Automation {
         int taken=0; unsigned mask=0;
         for(int j=0;j<qs;++j) {
             auto* q=c->getParameterData(j); if(!q)return false;
-            int k=indexOf(q->getParameterId());if(k<0)continue;
+            int k=indexOf(q->getParameterId());if(k<0||k==Status)continue;
             int n=q->getPointCount(); if(n<0||n>8192-taken||(mask&(1u<<k)))return false;
             if(!n)continue;
             mask|=1u<<k;
@@ -83,8 +83,13 @@ class Processor final : public IComponent, public IAudioProcessor, public IProce
     bool in=false,out=false,midi=false,wasPlaying=false;
     int nIn=2,nOut=2;
     ProcessSetup settings{};
+    int lastStatus=-1;
     void pull(){
-        if(parameters.updated(rev)&&parameters.snapshot(e.p,rev)) e.reset();
+        if(parameters.updated(rev)&&parameters.snapshot(e.p,rev,e.recall.bank)){
+            e.recall.changed=false;
+            lastStatus=-1;
+            e.reset();
+        }
     }
     static int channels(SpeakerArrangement a){
         return a==SpeakerArr::kStereo?2:a==SpeakerArr::kMono?1:0;
@@ -143,7 +148,8 @@ public:
         if(init)return kResultFalse;
         init=true; nIn=nOut=2;
         for(int i=0;i<Count;++i)e.p[i]=spec[i].initial;
-        parameters.restore(e.p);parameters.snapshot(e.p,rev);
+        e.recall.bank.defaults();e.recall.changed=false;lastStatus=-1;
+        parameters.restore(e.p,e.recall.bank);parameters.snapshot(e.p,rev,e.recall.bank);
         e.prepare(48000);return kResultOk;
     }
     tresult PLUGIN_API terminate()override{
@@ -183,14 +189,16 @@ public:
         return kResultOk;
     }
     tresult PLUGIN_API setState(IBStream* s)override{
-        double tmp[Count];
-        if(load(s,tmp)!=kResultOk)return kResultFalse;
-        parameters.restore(tmp);return kResultOk;
+        double tmp[Count];VowelBank bank;
+        if(load(s,tmp,bank)!=kResultOk)return kResultFalse;
+        parameters.restore(tmp,bank);return kResultOk;
     }
     tresult PLUGIN_API getState(IBStream* s)override{
-        double tmp[Count];uint32_t epoch;
-        if(!parameters.snapshot(tmp,epoch))return kResultFalse;
-        return save(s,tmp);
+        double tmp[Count];uint32_t epoch;VowelBank bank;
+        for(int tries=0;tries<4;++tries){
+            if(parameters.snapshot(tmp,epoch,bank))return save(s,tmp,bank);
+        }
+        return kResultFalse;
     }
     tresult PLUGIN_API setBusArrangements(SpeakerArrangement* i,int32 ni,SpeakerArrangement* o,int32 no)override{
         if(!init||active||ni!=1||no!=1||!i||!o)return kResultFalse;
@@ -244,6 +252,17 @@ public:
         }else if(d.symbolicSampleSize==kSample32)
             render<float>(d,in?d.inputs->channelBuffers32:nullptr,out?d.outputs->channelBuffers32:nullptr);
         else render<double>(d,in?d.inputs->channelBuffers64:nullptr,out?d.outputs->channelBuffers64:nullptr);
+        if(e.recall.changed){
+            parameters.publish(rev,e.recall.bank);
+            e.recall.changed=false;
+        }
+        int status=int(e.recall.custom)+(e.recall.done?8:0);
+        if(status!=lastStatus && d.outputParameterChanges && d.numSamples>0){
+            int32 idx=0;
+            ParamID id=spec[Status].id;
+            auto* q=d.outputParameterChanges->addParameterData(id,idx);
+            if(q&&q->addPoint(d.numSamples-1,status/15.,idx)==kResultOk)lastStatus=status;
+        }
         for(int i=0;i<lanes.laneCount;++i){
             int k=lanes.lanes[i].index;parameters.edit(rev,k,e.p[k]);
         }
