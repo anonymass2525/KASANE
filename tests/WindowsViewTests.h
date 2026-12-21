@@ -6,11 +6,13 @@ struct EditSink final : IComponentHandler {
     MOCK
     ParamID current=0;
     int begins=0,ends=0,edits=0;
+    std::vector<ParamID> ids;
+    std::vector<double> values;
     tresult PLUGIN_API beginEdit(ParamID id)override{
         REQUIRE(!current);current=id;++begins;return kResultOk;
     }
     tresult PLUGIN_API performEdit(ParamID id,ParamValue v)override{
-        REQUIRE(id==current&&v>=0&&v<=1);++edits;return kResultOk;
+        REQUIRE(id==current&&v>=0&&v<=1);ids.push_back(id);values.push_back(v);++edits;return kResultOk;
     }
     tresult PLUGIN_API endEdit(ParamID id)override{
         REQUIRE(id==current);++ends;current=0;return kResultOk;
@@ -69,7 +71,12 @@ void editorTests(){
     REQUIRE(controller->getParamNormalized(140)==1);
     mouse(WM_LBUTTONDOWN,352,205);mouse(WM_MOUSEMOVE,501,205);mouse(WM_LBUTTONUP,501,205);
     REQUIRE(std::abs(controller->getParamNormalized(141)-.75)<.002);
-    mouse(WM_LBUTTONDOWN,152,398);mouse(WM_MOUSEMOVE,152,450);mouse(WM_LBUTTONUP,152,450);
+    // A relative knob commits only on movement. The absolute Morph strip
+    // commits on mouse-down too. Exercise and check both pointer paths.
+    mouse(WM_LBUTTONDOWN,152,398);REQUIRE(handler.edits==3);
+    mouse(WM_MOUSEMOVE,152,414);
+    REQUIRE(std::abs(controller->getParamNormalized(142)-.9)<.001);
+    mouse(WM_MOUSEMOVE,152,450);mouse(WM_LBUTTONUP,152,450);
     REQUIRE(std::abs(controller->getParamNormalized(142)-.675)<.001);
     mouse(WM_LBUTTONDOWN,124,503);mouse(WM_LBUTTONUP,124,503);
     REQUIRE(controller->getParamNormalized(120)==1);
@@ -77,7 +84,12 @@ void editorTests(){
     checkPixels(child);
     mouse(WM_LBUTTONDOWN,798,194);REQUIRE(std::abs(controller->getParamNormalized(143)-1./3.)<.001);
     GOOD(view->removed());REQUIRE(controller->getParamNormalized(143)==0);
-    REQUIRE(!IsWindow(child)&&handler.begins==5&&handler.ends==5&&handler.edits>=8);
+    printf("editor edits %d / %d / %d\n",handler.begins,handler.edits,handler.ends);
+    REQUIRE(!IsWindow(child));REQUIRE(handler.begins==5);REQUIRE(handler.ends==5);
+    const std::vector<ParamID> expected={140,141,141,142,142,120,143,143};
+    const double target[]={1,.5,446./594.,.9,.675,1,1./3.,0};
+    REQUIRE(handler.ids==expected);
+    for(int i=0;i<8;++i)REQUIRE(std::abs(handler.values[i]-target[i])<.000001);
     GOOD(view->attached(parent,kPlatformTypeHWND));
     REQUIRE(DestroyWindow(parent));GOOD(view->removed());GOOD(view->setFrame(nullptr));
     REQUIRE(view->release()==0);GOOD(controller->terminate());REQUIRE(controller->release()==0);

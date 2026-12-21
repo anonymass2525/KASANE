@@ -37,11 +37,11 @@ public:
                           0,i?"":"Fx|Vocals","Metautil","1.5.0",kVstVersionString);
         return kResultOk;
     }
-    tresult PLUGIN_API createInstance(FIDString cid,FIDString iid,void** ptr)override{
-        if(!cid||!iid||!ptr)return kInvalidArgument;
+    tresult PLUGIN_API createInstance(FIDString cid,FIDString requested,void** ptr)override{
+        if(!cid||!requested||!ptr)return kInvalidArgument;
         *ptr=nullptr;
-        if(equalID(cid,processorID))return make<Processor>(iid,ptr);
-        if(equalID(cid,controllerID))return make<Controller>(iid,ptr);
+        if(equalID(cid,processorID))return make<Processor>(requested,ptr);
+        if(equalID(cid,controllerID))return make<Controller>(requested,ptr);
         return kNoInterface;
     }
 };
