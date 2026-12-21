@@ -63,6 +63,7 @@ struct Frame { float l,r; };
 #include "Silk.h"
 #include "Inflection.h"
 #include "Revoice.h"
+#include "Articulation.h"
 class Engine {
 public:
     static constexpr int bands=40, partials=64, poly=8, total=poly+4;
@@ -109,6 +110,7 @@ public:
         for(float& x:live) x=0;
         for(auto& j:airBands)j.clear();
         pitchFollow.reset();
+        articulation={};
         recall.reset(rate,hop,p[Morph],p[Span],p[Revoice],int(6*p[Write]+.5));
         silk=float(p[Silk]);speaking=silkL=silkR=0;whistle=.5f;
         for(auto& v:voice) v.active=false;
@@ -211,7 +213,7 @@ public:
         for(auto& b:airBands)b.push(noise);
         float coloured=blend(airBands[0].a,airBands[1].a,whistle)*airScale;
         float airOut=air*open*float(p[Breath])*(1+float(p[Focus])*.86f)
-                    *(lastNoise*1.98f+coloured*3.9f);
+                    *(lastNoise*1.98f+coloured*3.9f)*articulation.gain();
         Frame smooth{limit((softL+airOut)*gain),limit((softR+airOut)*gain)};
         if(silk==1)return smooth;
         return {blend(left,smooth.l,silk),blend(right,smooth.r,silk)};
@@ -230,6 +232,7 @@ private:
     }airBands[2];
     Analysis4 filter[bands/4];
     Inflection pitchFollow;
+    Articulation articulation;
     float silk=1,changeStep=0,whistle=.5f,airScale=1,speaking=0,silkL=0,silkR=0;
     struct Voice {
         SilkVoice tone;
@@ -279,14 +282,18 @@ private:
         v.tone.begin(key,v.count,freq,hz[key],pan);
     }
     void control(){
-        float peak=0,lo=0,hi=0,hiss=0,raw[bands];
+        float peak=0,lo=0,hi=0,hiss=0,fastHi=0,raw[bands];
         for(int i=0;i<bands;i+=4)filter[i/4].magnitudes(raw+i);
         for(int i=0;i<bands;++i){
             float a=raw[i];
             live[i]+=(a>live[i]?.32f:.115f)*(a-live[i]);
             float q=live[i];
             if(q>peak) peak=q;
-            if(freq[i]<3750)lo+=q*q;else hi+=q*q;
+            if(freq[i]<3750)lo+=q*q;
+            else {
+                hi+=q*q;
+                if(silk>0)fastHi+=a*a;
+            }
             if(freq[i]>5500)hiss+=q*q;
         }
         bool signalInHop=hopPeak>.00018f;
@@ -296,6 +303,8 @@ private:
         float targetAir=level*clip(1.6f*unvoiced+.012f);
         air+=(targetAir>air?.35f:.16f)*(targetAir-air);
         if(air<1.e-9f) air=0;
+        if(silk>0)articulation.observe(fastHi,hi,unvoiced,air,hop);
+        else articulation={};
         if(tailL>-1.e-10f&&tailL<1.e-10f) tailL=0;
         if(tailR>-1.e-10f&&tailR<1.e-10f) tailR=0;
         float loud=clip((level-.00006f)*.80f,0,.38f)*(1-unvoiced);

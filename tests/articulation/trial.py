@@ -1,5 +1,4 @@
 """Assemble two alternatives from v1.6 with only one difference: gain placement."""
-from pathlib import Path
 import shutil
 from bench import ROOT, digest
 

@@ -2,7 +2,6 @@
 import argparse
 import csv
 import hashlib
-import json
 import math
 from pathlib import Path
 import shutil
@@ -188,12 +187,16 @@ def metrics(x,y,times,r):
     return out
 
 
-def rows(hold=False):
-    for r in RATES:
+def rows(hold=False,joined=False):
+    for r in ((48000,) if joined else RATES):
         for c in LENGTH:
             for pos in ['initial','mid']:
                 for voice in (0,1):
                     x,t=stimulus(c,pos,voice,r,hold)
+                    if joined:
+                        C,E,V=t
+                        x=np.r_[x[:ms(E,r)],x[ms(V,r):]]
+                        t=(C,E,E)
                     for midi in ('fixed','layer'):
                         tag=f'{c}-{pos}-{voice}-{r}-{midi}'
                         yield tag,x,score(t,r,midi),t,r
@@ -207,10 +210,10 @@ def save(path,records):
             w.writerow({k:round(float(v),7) if isinstance(v,float) else v for k,v in row.items()})
 
 
-def measure(exe,folder,hold=False):
+def measure(exe,folder,hold=False,joined=False):
     folder.mkdir(parents=True,exist_ok=True)
     records=[]
-    for tag,x,events,t,r in rows(hold):
+    for tag,x,events,t,r in rows(hold,joined):
         y,state,sha=run(exe,x,events,r,64)
         z,other,sha2=run(exe,x,events,r,511)
         assert sha==sha2 and state==other and y.tobytes()==z.tobytes(),tag
@@ -219,7 +222,7 @@ def measure(exe,folder,hold=False):
         rec=dict(id=tag,input_sha=sha,output_sha=digest(y[:,:2].tobytes()),**m)
         records.append(rec)
         np.save(folder/(tag+'.npy'),y)
-    assert len(records)==96
+    assert len(records)==(32 if joined else 96)
     save(folder/'metrics.csv',records)
     for c in ('all',*LENGTH):
         sub=[a for a in records if c=='all' or a['id'].startswith(c+'-')]
