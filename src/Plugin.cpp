@@ -34,7 +34,7 @@ public:
         if(i<0||i>1||!dest)return kInvalidArgument;
         *dest=PClassInfo2(i?controllerID:processorID,PClassInfo::kManyInstances,
                           i?kVstComponentControllerClass:kVstAudioEffectClass,i?"KASANE Controller":"KASANE",
-                          0,i?"":"Fx|Vocals","Metautil","1.7.0",kVstVersionString);
+                          0,i?"":"Fx|Vocals","Metautil","1.8.0",kVstVersionString);
         return kResultOk;
     }
     tresult PLUGIN_API createInstance(FIDString cid,FIDString requested,void** ptr)override{

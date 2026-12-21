@@ -64,6 +64,7 @@ struct Frame { float l,r; };
 #include "Inflection.h"
 #include "Revoice.h"
 #include "Articulation.h"
+#include "Onset.h"
 class Engine {
 public:
     static constexpr int bands=40, partials=64, poly=8, total=poly+4;
@@ -110,7 +111,7 @@ public:
         for(float& x:live) x=0;
         for(auto& j:airBands)j.clear();
         pitchFollow.reset();
-        articulation={};
+        articulation={};onset={};
         recall.reset(rate,hop,p[Morph],p[Span],p[Revoice],int(6*p[Write]+.5));
         silk=float(p[Silk]);speaking=silkL=silkR=0;whistle=.5f;
         for(auto& v:voice) v.active=false;
@@ -212,7 +213,8 @@ public:
         if(silk==0)return {left,right};
         for(auto& b:airBands)b.push(noise);
         float coloured=blend(airBands[0].a,airBands[1].a,whistle)*airScale;
-        float airOut=air*open*float(p[Breath])*(1+float(p[Focus])*.86f)
+        const float silkAir=onset.apply(air);
+        float airOut=silkAir*open*float(p[Breath])*(1+float(p[Focus])*.86f)
                     *(lastNoise*1.98f+coloured*3.9f)*articulation.gain();
         Frame smooth{limit((softL+airOut)*gain),limit((softR+airOut)*gain)};
         if(silk==1)return smooth;
@@ -233,6 +235,7 @@ private:
     Analysis4 filter[bands/4];
     Inflection pitchFollow;
     Articulation articulation;
+    Onset onset;
     float silk=1,changeStep=0,whistle=.5f,airScale=1,speaking=0,silkL=0,silkR=0;
     struct Voice {
         SilkVoice tone;
@@ -305,6 +308,8 @@ private:
         if(air<1.e-9f) air=0;
         if(silk>0)articulation.observe(fastHi,hi,unvoiced,air,hop);
         else articulation={};
+        if(silk>0)onset.observe(fastHi,hi,unvoiced,targetAir,air,hop);
+        else onset={};
         if(tailL>-1.e-10f&&tailL<1.e-10f) tailL=0;
         if(tailR>-1.e-10f&&tailR<1.e-10f) tailR=0;
         float loud=clip((level-.00006f)*.80f,0,.38f)*(1-unvoiced);

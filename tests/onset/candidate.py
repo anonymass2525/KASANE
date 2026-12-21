@@ -1,48 +1,9 @@
 """One frozen SILK-only attack proposal on the fixed R01 source."""
 import shutil
-from stimuli import b, FROZEN
+from stimuli import b, FROZEN, ROOT
 
-HEADER = """#pragma once
-// Local to the SILK noise branch. Borrow part of the existing gap between
-// the envelope and its target on a fast rising edge, never during release.
-struct Onset {
-    bool armed=true;
-    int remaining=0, ramp=0;
-    float lead=0, goal=0, step=0;
-
-    void observe(float fast,float slow,float unvoiced,float target,float air,int hop){
-        const float gap=target-air;
-        if(air<.0025f || fast<.10f*slow)armed=true;
-        if(!remaining && armed && unvoiced>.07f && fast>slow &&
-           gap>.005f && gap>.25f*air){
-            remaining=7;
-            armed=false;
-        }
-        if(!remaining && !lead && !ramp)return;
-        float next=0;
-        if(remaining){
-            if(gap>0 && fast>.60f*slow){
-                const float advance=.85f*gap;
-                next=advance<.50f*air?advance:.50f*air;
-                if(remaining<4)next*=.25f*remaining;
-            }
-            --remaining;
-        }
-        // Smooth each change over half a control interval.
-        goal=next;
-        ramp=(hop+1)/2;
-        step=(goal-lead)/ramp;
-    }
-
-    float apply(float air){
-        if(ramp){
-            lead+=step;
-            if(--ramp==0)lead=goal;
-        }
-        return air+lead;
-    }
-};
-"""
+HEADER = (ROOT/'src/Onset.h').read_bytes()
+assert b.digest(HEADER)=='dc9f80915b8a6890c9c730d8e2f1a519be6b4df143781d869c0a33e48c8e163b'
 
 
 def candidate(base,dest):
@@ -61,5 +22,5 @@ def candidate(base,dest):
     swap('        else articulation={};','''        else articulation={};
         if(silk>0)onset.observe(fastHi,hi,unvoiced,targetAir,air,hop);
         else onset={};''')
-    (dest/'Onset.h').write_text(HEADER)
+    (dest/'Onset.h').write_bytes(HEADER)
     p.write_text(text)
