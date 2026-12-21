@@ -147,7 +147,7 @@ void inspect(){
     GOOD(factory->queryInterface(IPluginFactory2_iid,&p));auto* f=static_cast<IPluginFactory2*>(p);
     for(int i=0;i<2;++i){
         GOOD(f->getClassInfo(i,&cls[i]));PClassInfo2 more;GOOD(f->getClassInfo2(i,&more));
-        REQUIRE(!memcmp(cls[i].cid,more.cid,16)&&!strcmp(more.version,"1.5.0"));
+        REQUIRE(!memcmp(cls[i].cid,more.cid,16)&&!strcmp(more.version,"1.6.0"));
         printf("factory %s / %s / %s\n",more.name,more.version,more.sdkVersion);
     }
     REQUIRE(!strcmp(cls[0].category,kVstAudioEffectClass)&&!strcmp(cls[1].category,kVstComponentControllerClass));

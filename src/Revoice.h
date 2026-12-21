@@ -1,4 +1,5 @@
 #pragma once
+#include "StoreWindow.h"
 // Inside namespace kasane. A timbre stores peak-normalised band magnitudes only.
 // Use the same 40 frequency centres at every sample rate.
 struct VowelBank {
@@ -44,9 +45,11 @@ struct RevoiceEngine {
     VowelBank bank;
     static constexpr int B=VowelBank::bands;
     static constexpr float level=.118f;
-    float power[3][B]{},sum[B]{},reference[B]{};
+    static_assert(B==StoreWindow::bands);
+    StoreWindow window;
+    float power[3][B]{};
     float morph=.5f,span=1,amount=0,slew=0,step=0;
-    int window=0,command=0;
+    int command=0;
     unsigned custom=0;
     bool done=false,changed=false;
     void normalise(int slot){
@@ -62,12 +65,12 @@ struct RevoiceEngine {
         step=float(hop/(.035*rate));
         morph=float(pos);span=float(distance);amount=float(on);
         if(request!=command)done=false;
-        command=request;window=0;
+        command=request;window.reset();
         for(int i=0;i<3;++i)normalise(i);
         custom=bank.mask();
     }
     void arm(int request){
-        command=request;window=0;done=false;
+        command=request;window.reset();done=false;
         if(command>3){
             int slot=command-4;
             bank.restore(slot);commit(slot);
@@ -78,25 +81,14 @@ struct RevoiceEngine {
         done=changed=true;custom=bank.mask();
     }
     void learn(bool clean,float peak,const float* live,Inflection& pitch){
-        if(!command||done)return;
-        if(!clean||peak<.001f){window=0;return;}
-        ++window;
-        if(window<=16)return;
-        float projection=0,aa=0,bb=0;
-        for(int i=0;i<B;++i){
-            float x=live[i]/peak;
-            if(window==17){reference[i]=x;sum[i]=0;}
-            projection+=x*reference[i];aa+=x*x;bb+=reference[i]*reference[i];
-            sum[i]+=x*x;
-        }
-        if(projection*projection<.76f*aa*bb){window=0;return;}
-        if(window<80)return;
-        if(pitch.estimate()==0){window=0;return;}
+        if(done||command<1||command>VowelBank::slots)return;
+        if(!window.push(clean,peak,live,[&pitch]{return pitch.estimate()>0;}))return;
         float top=0;
-        for(float v:sum)if(v>top)top=v;
+        for(float v:window.sum)if(v>top)top=v;
+        if(!(top>0)){window.reset();return;}
         int slot=command-1;
         for(int j=0;j<B;++j)
-            bank.value[slot][j]=uint16_t(.5f+65535.f*clip(root(sum[j]/top)));
+            bank.value[slot][j]=uint16_t(.5f+65535.f*clip(root(window.sum[j]/top)));
         commit(slot);
     }
     void advance(double pos,double distance,double on){

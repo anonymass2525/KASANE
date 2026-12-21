@@ -48,7 +48,31 @@ double component(const std::vector<float>& samples,double hz){
 }
 double balance(const std::vector<float>& v){return 20*std::log10(component(v,392)/component(v,1176));}
 
+// A voiced sound with a fading third harmonic has a stable pitch but a
+// changing spectral envelope. Keep the old slot until the change is over.
+void testStoreTransition(){
+    Device d;
+    auto initial=saveState(d);
+    d.start();
+    Block<float> b(480);
+    Feedback meter;
+    b.d.outputParameterChanges=&meter;
+    b.params.set(143,1./6.);
+    for(int block=0;block<20;++block){
+        for(int i=0;i<480;++i){
+            double t=(block*480+i)/48000.;
+            double phase=6.283185307179586*392*t;
+            double fade=std::min(1.,std::max(0.,(.060-t)/.025));
+            b.x[0][i]=b.x[1][i]=float(.16*(std::cos(phase)+.42*fade*std::cos(3*phase)));
+        }
+        b.run(d);
+        if(block==9)REQUIRE(meter.state()==0&&saveState(d).data==initial.data);
+    }
+    REQUIRE(meter.state()==9&&saveState(d).data!=initial.data);
+}
+
 void revoiceTests(){
+    testStoreTransition();
     // 88 bytes saved by the v1.0.0 processor with factory settings.
     Stream old;old.data={
         75,83,78,69,2,0,0,0,18,0,0,0,128,150,152,0,64,75,76,0,0,0,0,0,

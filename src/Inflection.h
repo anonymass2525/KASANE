@@ -6,6 +6,9 @@ struct Inflection {
     float samples[256]{},coef=0,f1=0,f2=0,f3=0;
     int write=0,stride=1,remain=1,minLag=8,maxLag=68,pending=0,warm=0;
     float ref=0,recent=0,filtered=0,offset=0;
+    // STORE and Human may ask about the same analysis samples in one tick.
+    // Invalidate on a new decimated sample, including after a transport reset.
+    float cached=-1;
     void prepare(double rate){
         stride=int(rate/5000+.5);
         double sr=rate/stride;
@@ -16,13 +19,17 @@ struct Inflection {
     void reset(){
         for(auto& s:samples)s=0;
         f1=f2=f3=ref=recent=filtered=offset=0;
-        pending=write=warm=0;remain=stride;
+        pending=write=warm=0;remain=stride;cached=-1;
     }
     void push(float x){
         f1+=coef*(x-f1); f2+=coef*(f1-f2); f3+=coef*(f2-f3);
-        if(--remain==0){remain=stride;samples[write]=f3;write=(write+1)&255;}
+        if(--remain==0){remain=stride;cached=-1;samples[write]=f3;write=(write+1)&255;}
     }
     float estimate(){
+        if(cached<0)cached=measure();
+        return cached;
+    }
+    float measure() const {
         float ac[92]{};
         float peak=0;
         for(int k=minLag-1;k<=maxLag+1;++k){

@@ -75,7 +75,7 @@ struct Panel {
             g.DrawBezier(&pen,26.f,y+5,41.f,y-19,44.f,y+18,62.f,y-7);
         }
         label(L"KASANE",76,37,158,29,fg,true,true);
-        label(L"METAUTIL    /    1.5",211,39,167,12,dim,true,true);
+        label(L"METAUTIL    /    1.6",211,39,167,12,dim,true,true);
         bool mode=p[Revoice]>.5;
         rect(409,16,225,44,0x0B1017,8);
         button(live,L"LIVE",412,19,94,38,!mode,ice);
